@@ -1,0 +1,18 @@
+{
+  "name": "kachi-impact",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Kachi Impact — 3D Horizontal Shmup in 2.5D Space Impact view with PC Component Power-Ups built with Three.js",
+  "scripts": {
+    "dev": "vite --port 5175 --open",
+    "build": "vite build",
+    "preview": "vite preview --port 4175"
+  },
+  "dependencies": {
+    "three": "^0.174.0"
+  },
+  "devDependencies": {
+    "vite": "^6.2.0"
+  }
+}
