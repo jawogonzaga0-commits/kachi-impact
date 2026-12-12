@@ -7,6 +7,16 @@ import { createPowerupManager } from './powerups.js';
 import { createVfxSystem } from './vfx.js';
 import { createWeaponSystem } from './weapons.js';
 import { createTrenchWorld } from './world.js';
+import {
+  fetchRecentRuns,
+  fetchTopScores,
+  getClientId,
+  getSavedPlayerName,
+  isLeaderboardEnabled,
+  sanitizePlayerName,
+  savePlayerName,
+  submitSortieScore
+} from './leaderboard.js';
 
 const BEST_SCORE_KEY = 'kachi_impact_best_score';
 
@@ -59,6 +69,28 @@ const finalStageEl = document.getElementById('final-stage');
 const finalKillsEl = document.getElementById('final-kills');
 const finalPartsEl = document.getElementById('final-parts');
 const btnRestart = document.getElementById('btn-restart');
+
+// Leaderboard DOM refs
+const startLbSection = document.getElementById('start-lb-section');
+const startPlayerNameInput = document.getElementById('start-player-name');
+const btnOpenLbStart = document.getElementById('btn-open-lb-start');
+const startLbList = document.getElementById('start-lb-list');
+
+const gameoverLbPanel = document.getElementById('gameover-lb-panel');
+const gameoverSubmitForm = document.getElementById('gameover-submit-form');
+const gameoverPlayerNameInput = document.getElementById('gameover-player-name');
+const btnSubmitScore = document.getElementById('btn-submit-score');
+const gameoverLbStatus = document.getElementById('gameover-lb-status');
+const btnOpenLbGameover = document.getElementById('btn-open-lb-gameover');
+const gameoverLbList = document.getElementById('gameover-lb-list');
+
+const leaderboardOverlay = document.getElementById('leaderboard-overlay');
+const btnCloseLb = document.getElementById('btn-close-lb');
+const btnBackLb = document.getElementById('btn-back-lb');
+const btnRefreshLb = document.getElementById('btn-refresh-lb');
+const lbScopeGlobalBtn = document.getElementById('lb-scope-global');
+const lbScopeMineBtn = document.getElementById('lb-scope-mine');
+const lbModalList = document.getElementById('lb-modal-list');
 
 const sound = createSoundEngine();
 
@@ -136,6 +168,18 @@ let autoFire = true;
 let fireTimer = 0;
 let screenShake = 0;
 let bannerTimer = 0;
+
+// Leaderboard state
+const clientId = getClientId();
+let leaderboardOpen = false;
+let lbModalScope = 'global';
+let startLbReqId = 0;
+let gameoverLbReqId = 0;
+let modalLbReqId = 0;
+let sortieSubmitToken = 0;
+let lastSortieSummary = null;
+let lastSubmittedEntryId = null;
+let isSubmittingScore = false;
 
 // Stage wave director
 const WAVE_SCRIPT = [
@@ -254,6 +298,228 @@ function updateStartBestDisplay() {
     startBestValue.textContent = bestScore.toLocaleString();
   } else {
     startBestRow.classList.add('hidden');
+  }
+}
+
+function formatRelativeTime(iso) {
+  if (!iso) return '';
+  const diffSec = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 1000));
+  if (diffSec < 45) return 'Just now';
+  if (diffSec < 3600) return `${Math.floor(diffSec / 60)}m ago`;
+  if (diffSec < 86400) return `${Math.floor(diffSec / 3600)}h ago`;
+  return new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+}
+
+function renderLeaderboardRows(containerEl, rows, { scope = 'global', highlightEntryId = null, emptyMessage = 'No sorties posted yet — claim #1!' } = {}) {
+  containerEl.replaceChildren();
+  if (!rows || rows.length === 0) {
+    const empty = document.createElement('div');
+    empty.className = 'lb-empty';
+    empty.textContent = emptyMessage;
+    containerEl.appendChild(empty);
+    return;
+  }
+
+  rows.forEach((row, idx) => {
+    const el = document.createElement('div');
+    const isMine = Boolean(clientId && row.client_id && row.client_id === clientId);
+    const isFresh = Boolean(highlightEntryId && row.id === highlightEntryId);
+    el.className = `lb-row${isMine ? ' is-mine' : ''}${isFresh ? ' is-fresh' : ''}`;
+
+    const rankEl = document.createElement('span');
+    if (scope === 'global') {
+      const rankNum = idx + 1;
+      rankEl.className = `lb-rank${rankNum <= 3 ? ` rank-${rankNum}` : ''}`;
+      rankEl.textContent = `#${rankNum}`;
+    } else {
+      rankEl.className = 'lb-rank';
+      rankEl.textContent = formatRelativeTime(row.created_at);
+    }
+
+    const nameWrap = document.createElement('div');
+    nameWrap.className = 'lb-name-wrap';
+
+    const nameEl = document.createElement('span');
+    nameEl.className = 'lb-name';
+    nameEl.textContent = row.player_name;
+    nameWrap.appendChild(nameEl);
+
+    if (isMine && scope === 'global') {
+      const chip = document.createElement('span');
+      chip.className = 'lb-you-chip';
+      chip.textContent = 'YOU';
+      nameWrap.appendChild(chip);
+    }
+
+    const metaEl = document.createElement('span');
+    metaEl.className = 'lb-meta';
+    metaEl.textContent = `STG ${row.stage || 1} · ${row.kills || 0}K`;
+
+    const scoreEl = document.createElement('span');
+    scoreEl.className = 'lb-score';
+    scoreEl.textContent = Number(row.score || 0).toLocaleString();
+
+    el.append(rankEl, nameWrap, metaEl, scoreEl);
+    containerEl.appendChild(el);
+  });
+}
+
+function setGameOverStatus(message, { variant = 'ok', retryName = null } = {}) {
+  gameoverLbStatus.replaceChildren();
+  gameoverLbStatus.className = `lb-status${variant === 'error' ? ' error' : variant === 'pending' ? ' pending' : ''}`;
+  const span = document.createElement('span');
+  span.textContent = message;
+  gameoverLbStatus.appendChild(span);
+
+  if (retryName) {
+    const retryBtn = document.createElement('button');
+    retryBtn.type = 'button';
+    retryBtn.className = 'lb-retry-btn';
+    retryBtn.textContent = 'Retry';
+    retryBtn.addEventListener('click', () => submitLastSortie(retryName));
+    gameoverLbStatus.appendChild(retryBtn);
+  }
+  gameoverLbStatus.classList.remove('hidden');
+}
+
+async function refreshStartLeaderboard() {
+  if (!isLeaderboardEnabled()) return;
+  const reqId = ++startLbReqId;
+  const { rows, error } = await fetchTopScores(3);
+  if (reqId !== startLbReqId) return;
+  if (error) {
+    renderLeaderboardRows(startLbList, [], { emptyMessage: 'Unable to reach leaderboard.' });
+    return;
+  }
+  renderLeaderboardRows(startLbList, rows, {
+    scope: 'global',
+    emptyMessage: 'No ace pilots yet — launch and claim #1!'
+  });
+}
+
+async function refreshGameOverLeaderboard(highlightId = lastSubmittedEntryId) {
+  if (!isLeaderboardEnabled()) return;
+  const reqId = ++gameoverLbReqId;
+  const { rows, error } = await fetchTopScores(5);
+  if (reqId !== gameoverLbReqId) return;
+  if (error) {
+    renderLeaderboardRows(gameoverLbList, [], { emptyMessage: 'Unable to load scores.' });
+    return;
+  }
+  renderLeaderboardRows(gameoverLbList, rows, {
+    scope: 'global',
+    highlightEntryId: highlightId,
+    emptyMessage: 'No sorties posted yet — post yours!'
+  });
+}
+
+async function submitLastSortie(rawName) {
+  if (!isLeaderboardEnabled() || !lastSortieSummary || isSubmittingScore) return;
+  const cleanName = sanitizePlayerName(rawName);
+  if (!cleanName) {
+    gameoverSubmitForm.classList.remove('hidden');
+    setGameOverStatus('Enter a callsign (1–20 chars) to post your score.', { variant: 'error' });
+    gameoverPlayerNameInput.focus();
+    return;
+  }
+
+  const token = sortieSubmitToken;
+  const sortie = { ...lastSortieSummary };
+  isSubmittingScore = true;
+  btnSubmitScore.disabled = true;
+  gameoverSubmitForm.classList.add('hidden');
+  setGameOverStatus('Uploading sortie to Global Leaderboard...', { variant: 'pending' });
+
+  savePlayerName(cleanName);
+  startPlayerNameInput.value = cleanName;
+  gameoverPlayerNameInput.value = cleanName;
+
+  const { entry, rank, error } = await submitSortieScore({
+    playerName: cleanName,
+    score: sortie.score,
+    stage: sortie.stage,
+    kills: sortie.kills,
+    parts: sortie.parts
+  });
+
+  if (token !== sortieSubmitToken) {
+    isSubmittingScore = false;
+    btnSubmitScore.disabled = false;
+    return;
+  }
+
+  isSubmittingScore = false;
+  btnSubmitScore.disabled = false;
+
+  if (error || !entry) {
+    setGameOverStatus(`Could not save sortie: ${error || 'Network error'}`, {
+      variant: 'error',
+      retryName: cleanName
+    });
+    return;
+  }
+
+  lastSubmittedEntryId = entry.id;
+  const rankText = typeof rank === 'number' ? ` · Global Rank #${rank}` : '';
+  setGameOverStatus(`Saved as ${entry.player_name}${rankText}`, { variant: 'ok' });
+  refreshGameOverLeaderboard(entry.id);
+  refreshStartLeaderboard();
+}
+
+function updateLeaderboardModalTabs() {
+  const isGlobal = lbModalScope === 'global';
+  lbScopeGlobalBtn.classList.toggle('active', isGlobal);
+  lbScopeGlobalBtn.setAttribute('aria-selected', String(isGlobal));
+  lbScopeMineBtn.classList.toggle('active', !isGlobal);
+  lbScopeMineBtn.setAttribute('aria-selected', String(!isGlobal));
+}
+
+async function refreshLeaderboardModal() {
+  if (!isLeaderboardEnabled()) return;
+  const reqId = ++modalLbReqId;
+  lbModalList.replaceChildren();
+  const loading = document.createElement('div');
+  loading.className = 'lb-empty';
+  loading.textContent = 'Loading rankings...';
+  lbModalList.appendChild(loading);
+
+  const scope = lbModalScope;
+  const result = scope === 'global' ? await fetchTopScores(10) : await fetchRecentRuns(10);
+  if (reqId !== modalLbReqId) return;
+  if (result.error) {
+    renderLeaderboardRows(lbModalList, [], { emptyMessage: `Error: ${result.error}` });
+    return;
+  }
+
+  renderLeaderboardRows(lbModalList, result.rows, {
+    scope,
+    highlightEntryId: lastSubmittedEntryId,
+    emptyMessage:
+      scope === 'global'
+        ? 'No sorties posted yet — launch and claim #1!'
+        : 'No sorties posted from this device yet.'
+  });
+}
+
+function openLeaderboardModal(scope = 'global') {
+  if (!isLeaderboardEnabled()) return;
+  lbModalScope = scope;
+  leaderboardOpen = true;
+  startOverlay.classList.add('hidden');
+  gameoverOverlay.classList.add('hidden');
+  leaderboardOverlay.classList.remove('hidden');
+  updateLeaderboardModalTabs();
+  refreshLeaderboardModal();
+}
+
+function closeLeaderboardModal() {
+  if (!leaderboardOpen) return;
+  leaderboardOpen = false;
+  leaderboardOverlay.classList.add('hidden');
+  if (gameState === 'menu') {
+    startOverlay.classList.remove('hidden');
+  } else if (gameState === 'gameover') {
+    gameoverOverlay.classList.remove('hidden');
   }
 }
 
@@ -436,9 +702,15 @@ function startRun() {
   player.reset(bounds.left * 0.62);
 
   gameState = 'playing';
+  leaderboardOpen = false;
+  sortieSubmitToken++;
+  lastSortieSummary = null;
+  lastSubmittedEntryId = null;
+  isSubmittingScore = false;
   startOverlay.classList.add('hidden');
   pauseOverlay.classList.add('hidden');
   gameoverOverlay.classList.add('hidden');
+  leaderboardOverlay.classList.add('hidden');
   bannerOverlay.classList.add('hidden');
   hud.classList.remove('hidden');
 
@@ -465,6 +737,32 @@ function triggerGameOver() {
   newBestTag.classList.toggle('hidden', !isNewBest);
   updateStartBestDisplay();
 
+  sortieSubmitToken++;
+  lastSubmittedEntryId = null;
+  lastSortieSummary = {
+    score,
+    stage,
+    kills: enemiesDestroyed,
+    parts: partsCollected
+  };
+
+  if (isLeaderboardEnabled()) {
+    refreshGameOverLeaderboard(null);
+    if (score > 0) {
+      const savedName = sanitizePlayerName(startPlayerNameInput.value || getSavedPlayerName());
+      if (savedName) {
+        submitLastSortie(savedName);
+      } else {
+        gameoverPlayerNameInput.value = '';
+        gameoverLbStatus.classList.add('hidden');
+        gameoverSubmitForm.classList.remove('hidden');
+      }
+    } else {
+      gameoverSubmitForm.classList.add('hidden');
+      setGameOverStatus('Score over 0 to post to the leaderboard.', { variant: 'pending' });
+    }
+  }
+
   hud.classList.add('hidden');
   bannerOverlay.classList.add('hidden');
   setTimeout(() => {
@@ -484,6 +782,31 @@ function togglePause() {
 
 // Keyboard Controls
 window.addEventListener('keydown', (e) => {
+  const isTyping =
+    e.target instanceof HTMLInputElement ||
+    e.target instanceof HTMLTextAreaElement ||
+    e.target?.isContentEditable;
+
+  if (isTyping) {
+    if (e.code === 'Escape') {
+      e.target.blur();
+    } else if (e.code === 'Enter' && e.target === startPlayerNameInput && gameState === 'menu') {
+      e.preventDefault();
+      savePlayerName(startPlayerNameInput.value);
+      startPlayerNameInput.blur();
+      startRun();
+    }
+    return;
+  }
+
+  if (leaderboardOpen) {
+    if (e.code === 'Escape') {
+      e.preventDefault();
+      closeLeaderboardModal();
+    }
+    return;
+  }
+
   if (e.code === 'KeyM' && !e.repeat) {
     const muted = sound.toggleMute();
     iconSoundOn.classList.toggle('hidden', muted);
@@ -587,6 +910,41 @@ btnSound.addEventListener('click', (e) => {
   const muted = sound.toggleMute();
   iconSoundOn.classList.toggle('hidden', muted);
   iconSoundOff.classList.toggle('hidden', !muted);
+});
+
+// Leaderboard & Callsign Bindings
+startPlayerNameInput.addEventListener('input', () => {
+  const clean = savePlayerName(startPlayerNameInput.value);
+  gameoverPlayerNameInput.value = clean;
+});
+startPlayerNameInput.addEventListener('blur', () => {
+  const clean = savePlayerName(startPlayerNameInput.value);
+  startPlayerNameInput.value = clean;
+  gameoverPlayerNameInput.value = clean;
+});
+
+gameoverSubmitForm.addEventListener('submit', (e) => {
+  e.preventDefault();
+  submitLastSortie(gameoverPlayerNameInput.value);
+});
+
+btnOpenLbStart.addEventListener('click', () => openLeaderboardModal('global'));
+btnOpenLbGameover.addEventListener('click', () => openLeaderboardModal('global'));
+btnCloseLb.addEventListener('click', closeLeaderboardModal);
+btnBackLb.addEventListener('click', closeLeaderboardModal);
+btnRefreshLb.addEventListener('click', refreshLeaderboardModal);
+leaderboardOverlay.addEventListener('click', (e) => {
+  if (e.target === leaderboardOverlay) closeLeaderboardModal();
+});
+lbScopeGlobalBtn.addEventListener('click', () => {
+  lbModalScope = 'global';
+  updateLeaderboardModalTabs();
+  refreshLeaderboardModal();
+});
+lbScopeMineBtn.addEventListener('click', () => {
+  lbModalScope = 'mine';
+  updateLeaderboardModalTabs();
+  refreshLeaderboardModal();
 });
 
 window.addEventListener('resize', updateCameraBounds);
@@ -768,8 +1126,22 @@ async function init() {
       spawnPowerup: (type) => powerups.spawn(4.5, 0, type, getPlayerStatsSnapshot()),
       spawnBossNow: () => enemies.spawnBoss(bounds.right, stage),
       setWeaponLevel: (lv) => { weaponLevel = lv; syncHUD(); },
-      setDrones: (n) => { player.setDroneCount(n); syncHUD(); }
+      setDrones: (n) => { player.setDroneCount(n); syncHUD(); },
+      openLeaderboardModal,
+      closeLeaderboardModal,
+      leaderboardEnabled: isLeaderboardEnabled()
     };
+
+    const initialName = getSavedPlayerName();
+    startPlayerNameInput.value = initialName;
+    gameoverPlayerNameInput.value = initialName;
+
+    if (!isLeaderboardEnabled()) {
+      startLbSection.classList.add('hidden');
+      gameoverLbPanel.classList.add('hidden');
+    } else {
+      refreshStartLeaderboard();
+    }
 
     loadingOverlay.classList.add('hidden');
     startOverlay.classList.remove('hidden');
