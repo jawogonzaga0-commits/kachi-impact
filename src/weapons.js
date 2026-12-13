@@ -33,6 +33,13 @@ export function createWeaponSystem(scene, vfx) {
   const eOrbGeo = new THREE.SphereGeometry(0.24, 10, 10);
   const eOrbMat = new THREE.MeshBasicMaterial({ color: 0x22d3ee });
 
+  // Heavy high-damage crimson plasma ordnance (2 DMG!)
+  const eHeavyOrbGeo = new THREE.SphereGeometry(0.32, 12, 12);
+  const eHeavyOrbMat = new THREE.MeshBasicMaterial({ color: 0xf43f5e });
+  const eHeavyCoreGeo = new THREE.SphereGeometry(0.17, 8, 8);
+  const eHeavyCoreMat = new THREE.MeshBasicMaterial({ color: 0xffe4e6 });
+  const eHeavyBoltMat = new THREE.MeshBasicMaterial({ color: 0xfb7185 });
+
   function spawnPlayerBolt({ x, y, vx, vy, damage = 1, scale = 1, homing = false, colorHex = null }) {
     const group = new THREE.Group();
 
@@ -78,28 +85,35 @@ export function createWeaponSystem(scene, vfx) {
     });
   }
 
-  function spawnEnemyBolt({ x, y, vx, vy, isOrb = false, radius = 0.28 }) {
+  function spawnEnemyBolt({ x, y, vx, vy, isOrb = false, damage = 1, radius = null }) {
+    const isHeavy = damage >= 2;
     const group = new THREE.Group();
     if (isOrb) {
-      group.add(new THREE.Mesh(eOrbGeo, eOrbMat));
+      if (isHeavy) {
+        group.add(new THREE.Mesh(eHeavyOrbGeo, eHeavyOrbMat));
+        group.add(new THREE.Mesh(eHeavyCoreGeo, eHeavyCoreMat));
+      } else {
+        group.add(new THREE.Mesh(eOrbGeo, eOrbMat));
+      }
     } else {
-      group.add(new THREE.Mesh(eBoltGeo, eBoltMat));
-      const inner = new THREE.Mesh(eBoltInnerGeo, eBoltInnerMat);
+      group.add(new THREE.Mesh(eBoltGeo, isHeavy ? eHeavyBoltMat : eBoltMat));
+      const inner = new THREE.Mesh(eBoltInnerGeo, isHeavy ? eHeavyCoreMat : eBoltInnerMat);
       inner.position.x = -0.18;
       group.add(inner);
+      if (isHeavy) group.scale.setScalar(1.22);
     }
 
     const glow = new THREE.Sprite(
       new THREE.SpriteMaterial({
-        map: vfx.textures.cyanGlowTex,
-        color: 0x38bdf8,
+        map: isHeavy ? vfx.textures.orangeGlowTex : vfx.textures.cyanGlowTex,
+        color: isHeavy ? 0xf43f5e : 0x38bdf8,
         transparent: true,
-        opacity: 0.8,
+        opacity: isHeavy ? 0.92 : 0.8,
         blending: THREE.AdditiveBlending,
         depthWrite: false
       })
     );
-    glow.scale.setScalar(isOrb ? 1.25 : 1.05);
+    glow.scale.setScalar(isHeavy ? 1.65 : isOrb ? 1.25 : 1.05);
     group.add(glow);
 
     group.position.set(x, y, 0);
@@ -113,7 +127,9 @@ export function createWeaponSystem(scene, vfx) {
       glowMat: glow.material,
       vx,
       vy,
-      radius,
+      damage,
+      isHeavy,
+      radius: radius ?? (isHeavy ? 0.34 : 0.28),
       age: 0
     });
   }
@@ -190,8 +206,8 @@ export function createWeaponSystem(scene, vfx) {
       }
     },
 
-    fireEnemyShot(x, y, vx, vy, isOrb = false) {
-      spawnEnemyBolt({ x, y, vx, vy, isOrb });
+    fireEnemyShot(x, y, vx, vy, isOrb = false, damage = 1) {
+      spawnEnemyBolt({ x, y, vx, vy, isOrb, damage });
     },
 
     clearEnemyBullets(spawnSparks = false) {

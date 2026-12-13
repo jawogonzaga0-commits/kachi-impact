@@ -128,6 +128,9 @@ export function createEnemyManager(scene, vfx, weapons, powerups, sound) {
     }
     scene.add(root);
 
+    const collisionDamage =
+      kind === 'boss' || kind === 'cruiser' || kind === 'turret' ? 3 : 2;
+
     const enemy = {
       kind,
       mesh: root,
@@ -139,12 +142,14 @@ export function createEnemyManager(scene, vfx, weapons, powerups, sound) {
       score,
       radius,
       speed,
+      collisionDamage,
       baseY: y,
       age: 0,
       phaseOffset,
       isCeiling,
-      fireCooldown: kind === 'boss' ? 1.4 : 0.7 + Math.random() * 1.1,
+      fireCooldown: kind === 'boss' ? 0.95 : 0.45 + Math.random() * 0.75,
       patternTimer: 0,
+      escortTimer: 4.5,
       hitFlash: 0,
       dead: false,
       bossName: kind === 'boss' ? BOSS_NAMES[(stageNum - 1) % BOSS_NAMES.length] : null,
@@ -164,123 +169,214 @@ export function createEnemyManager(scene, vfx, weapons, powerups, sound) {
     },
 
     spawnWave(waveType, rightBound, stageNum) {
-      const hpScale = 1 + (stageNum - 1) * 0.42;
-      const spdScale = 1 + (stageNum - 1) * 0.14;
+      const hpScale = 1 + (stageNum - 1) * 0.58;
+      const spdScale = 1 + (stageNum - 1) * 0.18;
 
       if (waveType === 'sine_scouts') {
-        const y = (Math.random() - 0.5) * (CORRIDOR_HALF_H * 1.15);
-        const count = 4 + Math.min(3, stageNum);
+        const y = (Math.random() - 0.5) * (CORRIDOR_HALF_H * 1.1);
+        const count = 5 + Math.min(4, stageNum);
         for (let i = 0; i < count; i++) {
           spawnEnemy({
             kind: 'scout',
-            x: rightBound + 1.8 + i * 2.0,
+            x: rightBound + 1.6 + i * 1.75,
             y,
-            hp: Math.round(2 * hpScale),
-            score: 120,
+            hp: Math.round(3 * hpScale),
+            score: 150,
             radius: 0.78,
-            speed: 5.2 * spdScale,
+            speed: 6.2 * spdScale,
             stageNum,
-            phaseOffset: i * 0.55
+            phaseOffset: i * 0.52
           });
         }
       } else if (waveType === 'v_strikers') {
-        const centerY = (Math.random() - 0.5) * 3.8;
+        const centerY = (Math.random() - 0.5) * 3.4;
         const offsets = [
           [0, 0],
-          [1.6, 1.35],
-          [1.6, -1.35],
-          [3.2, 2.55],
-          [3.2, -2.55]
+          [1.45, 1.25],
+          [1.45, -1.25],
+          [2.9, 2.45],
+          [2.9, -2.45],
+          [4.35, 3.6],
+          [4.35, -3.6]
         ];
         for (const [ox, oy] of offsets) {
-          const clampedY = THREE.MathUtils.clamp(centerY + oy, -CORRIDOR_HALF_H + 0.9, CORRIDOR_HALF_H - 0.9);
+          const clampedY = THREE.MathUtils.clamp(centerY + oy, -CORRIDOR_HALF_H + 0.85, CORRIDOR_HALF_H - 0.85);
           spawnEnemy({
             kind: 'striker',
-            x: rightBound + 2.0 + ox,
+            x: rightBound + 1.8 + ox,
             y: clampedY,
-            hp: Math.round(2 * hpScale),
-            score: 150,
+            hp: Math.round(3 * hpScale),
+            score: 185,
             radius: 0.76,
-            speed: 7.4 * spdScale,
+            speed: 8.6 * spdScale,
             stageNum
           });
         }
+      } else if (waveType === 'pincer_rush') {
+        // Dual high/low scout squadrons + fast center striker spearhead
+        for (let i = 0; i < 4; i++) {
+          spawnEnemy({
+            kind: 'scout',
+            x: rightBound + 1.8 + i * 1.9,
+            y: 2.8,
+            hp: Math.round(3 * hpScale),
+            score: 150,
+            radius: 0.78,
+            speed: 6.4 * spdScale,
+            stageNum,
+            phaseOffset: i * 0.6
+          });
+          spawnEnemy({
+            kind: 'scout',
+            x: rightBound + 2.6 + i * 1.9,
+            y: -2.8,
+            hp: Math.round(3 * hpScale),
+            score: 150,
+            radius: 0.78,
+            speed: 6.4 * spdScale,
+            stageNum,
+            phaseOffset: i * 0.6 + Math.PI
+          });
+        }
+        spawnEnemy({
+          kind: 'striker',
+          x: rightBound + 3.2,
+          y: 0,
+          hp: Math.round(4 * hpScale),
+          score: 210,
+          radius: 0.78,
+          speed: 9.2 * spdScale,
+          stageNum
+        });
       } else if (waveType === 'turret_gauntlet') {
-        // Classic Space Impact ceiling & floor mounted laser turrets + scouts
-        for (let i = 0; i < 3; i++) {
+        // Dense Space Impact ceiling & floor laser turrets + aggressive scouts
+        for (let i = 0; i < 4; i++) {
           const isTop = i % 2 === 0;
           spawnEnemy({
             kind: 'turret',
-            x: rightBound + 2.2 + i * 4.4,
+            x: rightBound + 2.0 + i * 3.5,
             y: isTop ? WALL_SURFACE_Y - 0.48 : -WALL_SURFACE_Y + 0.48,
-            hp: Math.round(4 * hpScale),
-            score: 220,
+            hp: Math.round(6 * hpScale),
+            score: 280,
             radius: 0.85,
-            speed: 4.5, // Matches trench scroll feel
+            speed: 5.2,
             stageNum,
             isCeiling: isTop
           });
         }
-        spawnEnemy({
-          kind: 'scout',
-          x: rightBound + 4.5,
-          y: 0,
-          hp: Math.round(2 * hpScale),
-          score: 120,
-          radius: 0.78,
-          speed: 5.5 * spdScale,
-          stageNum
-        });
+        for (let s = 0; s < 3; s++) {
+          spawnEnemy({
+            kind: 'scout',
+            x: rightBound + 3.6 + s * 2.4,
+            y: (s - 1) * 1.7,
+            hp: Math.round(3 * hpScale),
+            score: 150,
+            radius: 0.78,
+            speed: 6.5 * spdScale,
+            stageNum,
+            phaseOffset: s * 1.1
+          });
+        }
       } else if (waveType === 'supply_carrier') {
-        // Armored PC-Hardware Supply Carrier + 2 escort scouts
-        const y = (Math.random() - 0.5) * 4.5;
+        // Heavily armored & escorted Supply Carrier (only 1 per stage — earn your upgrade!)
+        const y = (Math.random() - 0.5) * 4.2;
         spawnEnemy({
           kind: 'carrier',
           x: rightBound + 2.2,
           y,
-          hp: Math.round(5 * hpScale),
-          score: 300,
+          hp: Math.round(8 * hpScale),
+          score: 380,
           radius: 0.96,
-          speed: 3.8 * spdScale,
+          speed: 4.5 * spdScale,
           stageNum
         });
-        for (const dy of [-1.8, 1.8]) {
+        for (const [ox, dy] of [[1.4, -1.9], [1.4, 1.9], [3.0, 0]]) {
           spawnEnemy({
             kind: 'striker',
-            x: rightBound + 3.8,
+            x: rightBound + 2.4 + ox,
             y: THREE.MathUtils.clamp(y + dy, -CORRIDOR_HALF_H + 0.8, CORRIDOR_HALF_H - 0.8),
-            hp: Math.round(2 * hpScale),
-            score: 140,
+            hp: Math.round(3 * hpScale),
+            score: 180,
             radius: 0.75,
-            speed: 6.2 * spdScale,
+            speed: 7.4 * spdScale,
             stageNum
           });
         }
       } else if (waveType === 'heavy_cruiser') {
-        const y = (Math.random() - 0.5) * 4.0;
+        const y = (Math.random() - 0.5) * 3.8;
         spawnEnemy({
           kind: 'cruiser',
           x: rightBound + 3.0,
           y,
-          hp: Math.round(14 * hpScale),
-          score: 550,
+          hp: Math.round(20 * hpScale),
+          score: 700,
           radius: 1.45,
-          speed: 2.8 * spdScale,
+          speed: 3.3 * spdScale,
           stageNum
+        });
+        for (const dy of [-2.4, 2.4]) {
+          spawnEnemy({
+            kind: 'striker',
+            x: rightBound + 4.4,
+            y: THREE.MathUtils.clamp(y + dy, -CORRIDOR_HALF_H + 0.9, CORRIDOR_HALF_H - 0.9),
+            hp: Math.round(3 * hpScale),
+            score: 185,
+            radius: 0.76,
+            speed: 8.2 * spdScale,
+            stageNum
+          });
+        }
+      } else if (waveType === 'double_cruiser') {
+        // High-intensity pre-boss siege wave!
+        const cruiserCount = stageNum >= 2 ? 2 : 1;
+        for (let c = 0; c < cruiserCount; c++) {
+          spawnEnemy({
+            kind: 'cruiser',
+            x: rightBound + 3.0 + c * 2.4,
+            y: cruiserCount === 2 ? (c === 0 ? 2.2 : -2.2) : 0,
+            hp: Math.round(20 * hpScale),
+            score: 750,
+            radius: 1.45,
+            speed: 3.4 * spdScale,
+            stageNum
+          });
+        }
+        // Pair of ceiling/floor heavy turrets backing the siege
+        spawnEnemy({
+          kind: 'turret',
+          x: rightBound + 2.6,
+          y: WALL_SURFACE_Y - 0.48,
+          hp: Math.round(6 * hpScale),
+          score: 280,
+          radius: 0.85,
+          speed: 5.2,
+          stageNum,
+          isCeiling: true
+        });
+        spawnEnemy({
+          kind: 'turret',
+          x: rightBound + 5.2,
+          y: -WALL_SURFACE_Y + 0.48,
+          hp: Math.round(6 * hpScale),
+          score: 280,
+          radius: 0.85,
+          speed: 5.2,
+          stageNum,
+          isCeiling: false
         });
       }
     },
 
     spawnBoss(rightBound, stageNum) {
-      const bossHp = 75 + (stageNum - 1) * 55;
+      const bossHp = 115 + (stageNum - 1) * 75;
       return spawnEnemy({
         kind: 'boss',
         x: rightBound + 5.0,
         y: 0,
         hp: bossHp,
-        score: 2500 * stageNum,
+        score: 3200 * stageNum,
         radius: 2.35,
-        speed: 3.2,
+        speed: 3.8,
         stageNum
       });
     },
@@ -297,16 +393,17 @@ export function createEnemyManager(scene, vfx, weapons, powerups, sound) {
         vfx.spawnExplosion(enemy.pos, enemy.kind === 'boss' ? 2.5 : enemy.kind === 'cruiser' ? 1.5 : 1.0);
         sound.playExplosion(isBig);
 
-        // Drop Computer Component Power-Ups!
+        // Scarce high-value Computer Component Power-Ups!
         if (enemy.kind === 'carrier') {
           powerups.spawn(enemy.pos.x, enemy.pos.y, null, playerStats);
         } else if (enemy.kind === 'cruiser') {
-          powerups.spawn(enemy.pos.x, enemy.pos.y, null, playerStats);
+          if (Math.random() < 0.35) {
+            powerups.spawn(enemy.pos.x, enemy.pos.y, null, playerStats);
+          }
         } else if (enemy.kind === 'boss') {
-          // Boss shower of 2 PC Component upgrades!
-          powerups.spawn(enemy.pos.x - 0.6, enemy.pos.y + 1.0, 'gpu', playerStats);
-          powerups.spawn(enemy.pos.x + 0.6, enemy.pos.y - 1.0, 'mobo', playerStats);
-        } else if (Math.random() < 0.16) {
+          // Single prized boss reward component
+          powerups.spawn(enemy.pos.x, enemy.pos.y, null, playerStats);
+        } else if (Math.random() < 0.05) {
           powerups.spawn(enemy.pos.x, enemy.pos.y, null, playerStats);
         }
 
@@ -380,66 +477,113 @@ export function createEnemyManager(scene, vfx, weapons, powerups, sound) {
         } else if (e.kind === 'boss') {
           const anchorX = bounds.right - 3.9;
           if (e.pos.x > anchorX) {
-            e.pos.x = Math.max(anchorX, e.pos.x - 4.5 * dt);
+            e.pos.x = Math.max(anchorX, e.pos.x - 5.2 * dt);
           } else {
-            const amp = 2.6;
-            const speedMult = e.hp < e.maxHp * 0.45 ? 1.55 : 1.0;
-            e.pos.y = Math.sin(e.age * 1.15 * speedMult) * amp;
-            e.pos.x = anchorX + Math.sin(e.age * 0.7) * 0.9;
+            const amp = 2.9;
+            const enraged = e.hp < e.maxHp * 0.55;
+            const speedMult = enraged ? 1.75 : 1.15;
+            e.pos.y = Math.sin(e.age * 1.25 * speedMult) * amp;
+            e.pos.x = anchorX + Math.sin(e.age * 0.85) * 1.05;
+
+            // Enraged boss summons fast scout escorts!
+            if (enraged && enemies.length < 5) {
+              e.escortTimer -= dt;
+              if (e.escortTimer <= 0) {
+                e.escortTimer = 5.2;
+                const side = Math.random() < 0.5 ? 2.6 : -2.6;
+                spawnEnemy({
+                  kind: 'scout',
+                  x: bounds.right + 1.5,
+                  y: side,
+                  hp: Math.round(3 * (1 + (e.stageNum - 1) * 0.5)),
+                  score: 160,
+                  radius: 0.78,
+                  speed: 7.0,
+                  stageNum: e.stageNum,
+                  phaseOffset: Math.random() * 3
+                });
+              }
+            }
           }
         }
 
-        // Enemy firing AI (only when on screen!)
-        if (e.pos.x < bounds.right - 0.4 && e.pos.x > bounds.left + 1.0) {
+        // High-damage Enemy firing AI (only when on screen!)
+        if (e.pos.x < bounds.right - 0.3 && e.pos.x > bounds.left + 1.0) {
           e.fireCooldown -= dt;
           if (e.fireCooldown <= 0) {
+            const stageDmgBoost = e.stageNum >= 3 ? 2 : 1;
             if (e.kind === 'scout') {
-              weapons.fireEnemyShot(e.pos.x - 0.85, e.pos.y, -12.5, 0, false);
-              e.fireCooldown = 1.9 + Math.random() * 0.8;
+              if (e.stageNum >= 2) {
+                const dx = playerPos.x - e.pos.x;
+                const dy = playerPos.y - e.pos.y;
+                const d = Math.max(0.1, Math.hypot(dx, dy));
+                weapons.fireEnemyShot(e.pos.x - 0.85, e.pos.y, (dx / d) * 15.5, (dy / d) * 15.5, false, stageDmgBoost);
+              } else {
+                weapons.fireEnemyShot(e.pos.x - 0.85, e.pos.y, -15.5, 0, false, 1);
+              }
+              e.fireCooldown = Math.max(0.9, 1.35 - (e.stageNum - 1) * 0.12) + Math.random() * 0.45;
             } else if (e.kind === 'striker') {
               const dx = playerPos.x - e.pos.x;
               const dy = playerPos.y - e.pos.y;
               const d = Math.max(0.1, Math.hypot(dx, dy));
-              weapons.fireEnemyShot(e.pos.x - 0.7, e.pos.y, (dx / d) * 13.5, (dy / d) * 13.5, false);
-              e.fireCooldown = 1.65 + Math.random() * 0.6;
+              const strikerDmg = e.stageNum >= 2 ? 2 : 1;
+              const vx = (dx / d) * 16.5;
+              const vy = (dy / d) * 16.5;
+              weapons.fireEnemyShot(e.pos.x - 0.7, e.pos.y + 0.18, vx, vy + 0.9, false, strikerDmg);
+              weapons.fireEnemyShot(e.pos.x - 0.7, e.pos.y - 0.18, vx, vy - 0.9, false, strikerDmg);
+              e.fireCooldown = Math.max(0.85, 1.25 - (e.stageNum - 1) * 0.1) + Math.random() * 0.4;
             } else if (e.kind === 'turret') {
+              // Turrets fire lethal 2-damage heavy crimson plasma orbs!
               const dx = playerPos.x - e.pos.x;
               const dy = playerPos.y - e.pos.y;
               const d = Math.max(0.1, Math.hypot(dx, dy));
-              weapons.fireEnemyShot(e.pos.x, e.pos.y + (e.isCeiling ? -0.5 : 0.5), (dx / d) * 11.5, (dy / d) * 11.5, true);
-              e.fireCooldown = 1.55;
+              weapons.fireEnemyShot(e.pos.x, e.pos.y + (e.isCeiling ? -0.5 : 0.5), (dx / d) * 14.5, (dy / d) * 14.5, true, 2);
+              e.fireCooldown = Math.max(0.78, 1.15 - (e.stageNum - 1) * 0.1);
             } else if (e.kind === 'cruiser') {
-              weapons.fireEnemyShot(e.pos.x - 1.2, e.pos.y + 0.85, -13, 1.4, false);
-              weapons.fireEnemyShot(e.pos.x - 1.2, e.pos.y, -14, 0, true);
-              weapons.fireEnemyShot(e.pos.x - 1.2, e.pos.y - 0.85, -13, -1.4, false);
-              e.fireCooldown = 1.45;
+              // 5-way cruiser barrage with 2-damage heavy crimson center orbs!
+              weapons.fireEnemyShot(e.pos.x - 1.2, e.pos.y + 0.9, -15.5, 2.8, false, 1);
+              weapons.fireEnemyShot(e.pos.x - 1.2, e.pos.y + 0.45, -16.0, 1.1, true, 2);
+              weapons.fireEnemyShot(e.pos.x - 1.2, e.pos.y, -16.5, 0, true, 2);
+              weapons.fireEnemyShot(e.pos.x - 1.2, e.pos.y - 0.45, -16.0, -1.1, true, 2);
+              weapons.fireEnemyShot(e.pos.x - 1.2, e.pos.y - 0.9, -15.5, -2.8, false, 1);
+              e.fireCooldown = Math.max(0.82, 1.15 - (e.stageNum - 1) * 0.08);
             } else if (e.kind === 'boss') {
               e.patternTimer = (e.patternTimer + 1) % 3;
-              const enraged = e.hp < e.maxHp * 0.45;
+              const enraged = e.hp < e.maxHp * 0.55;
               if (e.patternTimer === 0) {
-                // Twin mandible laser beams + aimed center orb
-                weapons.fireEnemyShot(e.pos.x - 2.9, e.pos.y + 1.85, -14.5, 0, false);
-                weapons.fireEnemyShot(e.pos.x - 2.9, e.pos.y - 1.85, -14.5, 0, false);
-                const dx = playerPos.x - (e.pos.x - 1.6);
-                const dy = playerPos.y - e.pos.y;
-                const d = Math.max(0.1, Math.hypot(dx, dy));
-                weapons.fireEnemyShot(e.pos.x - 1.6, e.pos.y, (dx / d) * 13, (dy / d) * 13, true);
+                // Heavy mandible 2-DMG salvos + aimed triple crimson core orbs
+                for (const sy of [-1.85, 1.85]) {
+                  weapons.fireEnemyShot(e.pos.x - 2.9, e.pos.y + sy, -17.5, 0, false, 2);
+                  weapons.fireEnemyShot(e.pos.x - 2.9, e.pos.y + sy, -16.2, sy > 0 ? 1.8 : -1.8, false, 2);
+                }
+                const baseA = Math.atan2(playerPos.y - e.pos.y, playerPos.x - (e.pos.x - 1.6));
+                for (const off of enraged ? [-0.16, 0, 0.16] : [-0.1, 0.1]) {
+                  weapons.fireEnemyShot(
+                    e.pos.x - 1.6,
+                    e.pos.y,
+                    Math.cos(baseA + off) * 15.2,
+                    Math.sin(baseA + off) * 15.2,
+                    true,
+                    2
+                  );
+                }
               } else if (e.patternTimer === 1) {
-                // Classic Space Impact fan spread!
-                const count = enraged ? 7 : 5;
+                // Dense high-damage Space Impact plasma fan!
+                const count = enraged ? 9 : 7;
                 for (let k = 0; k < count; k++) {
-                  const a = Math.PI + ((k - (count - 1) / 2) * 0.21);
-                  weapons.fireEnemyShot(e.pos.x - 1.8, e.pos.y, Math.cos(a) * 12.2, Math.sin(a) * 12.2, true);
+                  const a = Math.PI + ((k - (count - 1) / 2) * 0.19);
+                  const dmg = k % 2 === 0 ? 2 : 1;
+                  weapons.fireEnemyShot(e.pos.x - 1.8, e.pos.y, Math.cos(a) * 14.4, Math.sin(a) * 14.4, true, dmg);
                 }
               } else {
-                // Dual sweeping cannon barrage
+                // Dual sweeping 4-shot mandible wall
                 for (const sy of [-1.85, 1.85]) {
-                  for (const vy of [-2.4, 0, 2.4]) {
-                    weapons.fireEnemyShot(e.pos.x - 2.6, e.pos.y + sy, -13.5, vy, false);
+                  for (const vy of [-3.6, -1.2, 1.2, 3.6]) {
+                    weapons.fireEnemyShot(e.pos.x - 2.6, e.pos.y + sy, -16.0, vy, false, enraged ? 2 : 1);
                   }
                 }
               }
-              e.fireCooldown = enraged ? 0.85 : 1.15;
+              e.fireCooldown = enraged ? 0.68 : 0.94;
             }
           }
         }

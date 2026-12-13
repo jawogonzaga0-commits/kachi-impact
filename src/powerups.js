@@ -36,7 +36,7 @@ export const COMPONENT_DEFS = {
     effect: 'SHIELD + SPEED!',
     color: 0x34d399,
     cssColor: '#34d399',
-    weight: 18
+    weight: 14
   },
   psu: {
     id: 'psu',
@@ -45,7 +45,7 @@ export const COMPONENT_DEFS = {
     effect: '+1 EMP NOVA!',
     color: 0xfacc15,
     cssColor: '#facc15',
-    weight: 16
+    weight: 12
   },
   cooler: {
     id: 'cooler',
@@ -54,7 +54,7 @@ export const COMPONENT_DEFS = {
     effect: '+1 HULL REPAIR!',
     color: 0x60a5fa,
     cssColor: '#60a5fa',
-    weight: 15
+    weight: 10
   },
   mobo: {
     id: 'mobo',
@@ -63,7 +63,7 @@ export const COMPONENT_DEFS = {
     effect: 'FULL RIG OVERDRIVE!',
     color: 0xfde047,
     cssColor: '#fde047',
-    weight: 8
+    weight: 5
   }
 };
 
@@ -73,10 +73,10 @@ export function pickRandomComponentType(playerStats = null) {
   const pool = COMPONENT_LIST.map((c) => {
     let w = c.weight;
     if (playerStats) {
-      if (c.id === 'cooler' && playerStats.hp < playerStats.maxHp) w *= 2.1;
-      if (c.id === 'gpu' && playerStats.weaponLevel < 4) w *= 1.4;
-      if (c.id === 'ram' && playerStats.droneCount < 2) w *= 1.35;
-      if (c.id === 'ssd' && playerStats.shield <= 0) w *= 1.45;
+      if (c.id === 'cooler' && playerStats.hp < playerStats.maxHp) w *= 1.35;
+      if (c.id === 'gpu' && playerStats.weaponLevel < 4) w *= 1.25;
+      if (c.id === 'ram' && playerStats.droneCount < 2) w *= 1.2;
+      if (c.id === 'ssd' && playerStats.shield <= 0) w *= 1.25;
     }
     return { id: c.id, w };
   });

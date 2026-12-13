@@ -69,6 +69,10 @@ body {
   transition: none;
 }
 
+#flash-layer.damage {
+  background: radial-gradient(circle, rgba(244, 63, 94, 0.55), rgba(159, 18, 57, 0.72));
+}
+
 /* HUD */
 .hud {
   position: fixed;

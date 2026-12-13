@@ -155,12 +155,12 @@ let gameState = 'loading'; // 'loading' | 'menu' | 'playing' | 'paused' | 'gameo
 let score = 0;
 let bestScore = Number(localStorage.getItem(BEST_SCORE_KEY) || 0);
 let stage = 1;
-let hp = 4;
+let hp = 3;
 const MAX_HP = 5;
 let weaponLevel = 1;  // GPU Spread (1..4)
 let fireRateLevel = 1; // CPU Overclock (1..4)
 let speedLevel = 0;    // SSD Boost (0..4)
-let empCharges = 2;    // PSU Supercapacitor
+let empCharges = 1;    // PSU Supercapacitor
 let enemiesDestroyed = 0;
 let partsCollected = 0;
 let autoFire = true;
@@ -181,14 +181,16 @@ let lastSortieSummary = null;
 let lastSubmittedEntryId = null;
 let isSubmittingScore = false;
 
-// Stage wave director
+// Hardcore 8-wave Stage Director (only 1 guarded Supply Carrier per stage!)
 const WAVE_SCRIPT = [
   'sine_scouts',
-  'supply_carrier',
   'v_strikers',
   'turret_gauntlet',
+  'pincer_rush',
   'supply_carrier',
-  'heavy_cruiser'
+  'heavy_cruiser',
+  'turret_gauntlet',
+  'double_cruiser'
 ];
 let waveIndex = 0;
 let waveTimer = 1.2;
@@ -228,7 +230,8 @@ function spawnWorldPopup(worldPos, text, { color = '#fde047', isComponent = fals
   setTimeout(() => el.remove(), 920);
 }
 
-function triggerScreenFlash() {
+function triggerScreenFlash(isDamage = false) {
+  flashLayer.classList.toggle('damage', isDamage);
   flashLayer.classList.add('active');
   requestAnimationFrame(() => {
     requestAnimationFrame(() => flashLayer.classList.remove('active'));
@@ -276,7 +279,7 @@ function syncHUD() {
 
   if (player && player.isOverdrive()) {
     overdriveWrap.classList.remove('hidden');
-    const pct = Math.min(100, (player.getOverdriveRemaining() / 10) * 100);
+    const pct = Math.min(100, (player.getOverdriveRemaining() / 7.5) * 100);
     overdriveFill.style.width = `${pct}%`;
   } else {
     overdriveWrap.classList.add('hidden');
@@ -596,9 +599,9 @@ function applyComponentPowerup(item) {
       addScore(500);
       label = 'AIO COOLER · CRYO INVULN +500!';
     }
-    player.setInvulnerable(3.5);
+    player.setInvulnerable(2.6);
   } else if (item.type === 'mobo') {
-    player.triggerOverdrive(10);
+    player.triggerOverdrive(7.5);
     label = 'ATX MOTHERBOARD · FULL RIG OVERDRIVE!';
   }
 
@@ -618,7 +621,7 @@ function triggerEmpSpecial() {
   const stats = getPlayerStatsSnapshot();
   for (const e of [...enemies.enemies]) {
     if (e.dead) continue;
-    enemies.damageEnemy(e, 24, e.pos, stats, handleEnemyKilled);
+    enemies.damageEnemy(e, 22, e.pos, stats, handleEnemyKilled);
   }
 
   spawnWorldPopup(player.pos, '⚡ PSU EMP NOVA!', { color: '#facc15', isComponent: true });
@@ -641,26 +644,43 @@ function handleEnemyKilled(enemy) {
   syncHUD();
 }
 
-function damagePlayer(hitPos) {
+function damagePlayer(hitPos, amount = 1) {
   if (!player || player.isInvulnerable() || gameState !== 'playing') return;
 
+  const incoming = Math.max(1, Math.round(amount));
+  let remaining = incoming;
   const sh = player.getShieldPips();
+
   if (sh > 0) {
-    player.setShieldPips(sh - 1);
-    player.setInvulnerable(1.4);
-    sound.playHit();
-    vfx.spawnPickupBurst(player.pos, 0x34d399);
-    screenShake = 0.25;
-    spawnWorldPopup(player.pos, 'SHIELD ABSORBED!', { color: '#34d399' });
-    syncHUD();
-    return;
+    const absorbed = Math.min(sh, remaining);
+    player.setShieldPips(sh - absorbed);
+    remaining -= absorbed;
+
+    if (remaining <= 0) {
+      player.setInvulnerable(0.95);
+      sound.playHit();
+      vfx.spawnPickupBurst(player.pos, 0x34d399);
+      screenShake = 0.28 + absorbed * 0.1;
+      spawnWorldPopup(player.pos, absorbed >= 2 ? `SHIELD -${absorbed}!` : 'SHIELD ABSORBED!', { color: '#34d399' });
+      syncHUD();
+      return;
+    }
   }
 
-  hp--;
+  hp = Math.max(0, hp - remaining);
   sound.playPlayerHit();
-  vfx.spawnExplosion(hitPos || player.pos, 1.15);
-  screenShake = 0.55;
-  player.setInvulnerable(2.1);
+  triggerScreenFlash(true);
+  vfx.spawnExplosion(hitPos || player.pos, remaining >= 2 ? 1.55 : 1.15);
+  screenShake = remaining >= 2 ? 0.78 : 0.55;
+  player.setInvulnerable(1.35);
+
+  const label =
+    sh > 0
+      ? `SHIELD BROKEN! -${remaining} HULL!`
+      : remaining >= 2
+        ? `-${remaining} HULL HEAVY HIT!`
+        : '-1 HULL!';
+  spawnWorldPopup(player.pos, label, { color: '#fb7185', isComponent: remaining >= 2 });
 
   if (weaponLevel > 1) weaponLevel--;
   syncHUD();
@@ -681,11 +701,11 @@ function startRun() {
 
   score = 0;
   stage = 1;
-  hp = 4;
+  hp = 3;
   weaponLevel = 1;
   fireRateLevel = 1;
   speedLevel = 0;
-  empCharges = 2;
+  empCharges = 1;
   enemiesDestroyed = 0;
   partsCollected = 0;
   fireTimer = 0;
@@ -987,7 +1007,7 @@ function updateWaveDirector(dt) {
       const waveType = WAVE_SCRIPT[waveIndex];
       enemies.spawnWave(waveType, bounds.right, stage);
       waveIndex++;
-      waveTimer = Math.max(2.9, 4.4 - (stage - 1) * 0.28);
+      waveTimer = Math.max(2.1, 3.3 - (stage - 1) * 0.25);
     } else if (enemies.enemies.length === 0) {
       bossPending = true;
       bossWarningTimer = 2.4;
@@ -1021,14 +1041,15 @@ function resolveCombatCollisions() {
     if (hit) continue;
   }
 
-  // Enemy bullets vs Player
+  // Enemy bullets vs Player (high-damage crimson orbs deal 2 DMG!)
   for (let bi = weapons.enemyBullets.length - 1; bi >= 0; bi--) {
     const b = weapons.enemyBullets[bi];
     const dist = Math.hypot(b.mesh.position.x - player.pos.x, b.mesh.position.y - player.pos.y);
     if (dist < b.radius + player.radius * 0.72) {
       const hitPos = b.mesh.position.clone();
+      const bulletDmg = b.damage || 1;
       weapons.removeEnemyBulletAt(bi);
-      damagePlayer(hitPos);
+      damagePlayer(hitPos, bulletDmg);
     }
   }
 }
@@ -1049,7 +1070,7 @@ function animate() {
     if (bannerTimer <= 0) bannerOverlay.classList.add('hidden');
   }
 
-  const scrollSpeed = gameState === 'playing' ? 7.6 + (stage - 1) * 0.9 : 4.2;
+  const scrollSpeed = gameState === 'playing' ? 8.8 + (stage - 1) * 1.25 : 4.2;
   world.update(dt, scrollSpeed);
 
   if (player) {
@@ -1076,7 +1097,7 @@ function animate() {
 
     weapons.update(dt, bounds, enemies.enemies);
     enemies.update(dt, bounds, player.pos, scrollSpeed, (enemy) => {
-      damagePlayer(enemy.pos);
+      damagePlayer(enemy.pos, enemy.collisionDamage || 2);
       if (enemy.kind !== 'boss') {
         enemies.damageEnemy(enemy, 99, enemy.pos, getPlayerStatsSnapshot(), handleEnemyKilled);
       }
