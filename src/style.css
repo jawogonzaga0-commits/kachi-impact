@@ -1,7 +1,9 @@
 :root {
-  --bg-glass: rgba(18, 12, 34, 0.72);
-  --bg-glass-strong: rgba(15, 10, 30, 0.88);
-  --border-glass: rgba(196, 181, 253, 0.24);
+  --bg-glass: rgba(9, 34, 52, 0.76);
+  --bg-glass-strong: rgba(10, 38, 58, 0.93);
+  --border-glass: rgba(148, 197, 226, 0.26);
+  --brand-red: #d01519;
+  --brand-navy: #0d3049;
   --text-main: #f8fafc;
   --text-muted: #cbd5e1;
   --accent-gold: #fbbf24;
@@ -32,7 +34,7 @@ body {
   height: 100%;
   overflow: hidden;
   font-family: 'Outfit', system-ui, sans-serif;
-  background: #1d1330;
+  background: #071c2c;
   color: var(--text-main);
   touch-action: none;
 }
@@ -231,7 +233,7 @@ body {
   width: 100%;
   padding: 6px 12px 8px;
   border-radius: 12px;
-  background: rgba(15, 8, 28, 0.84);
+  background: rgba(9, 34, 52, 0.84);
   border: 1px solid rgba(251, 113, 133, 0.55);
   box-shadow: 0 6px 20px rgba(220, 38, 38, 0.35);
 }
@@ -345,7 +347,7 @@ body {
 
 .icon-btn:hover,
 .mini-btn:hover {
-  background: rgba(65, 45, 108, 0.85);
+  background: rgba(21, 64, 95, 0.9);
   color: #fff;
 }
 
@@ -360,7 +362,7 @@ body {
   text-align: center;
   padding: 16px 36px;
   border-radius: 16px;
-  background: rgba(20, 8, 34, 0.86);
+  background: rgba(9, 34, 52, 0.9);
   border: 2px solid #f97316;
   box-shadow: 0 0 42px rgba(249, 115, 22, 0.55);
   animation: banner-pulse 0.45s ease-in-out infinite alternate;
@@ -414,7 +416,7 @@ body {
   letter-spacing: 0.05em;
   padding: 4px 12px;
   border-radius: 999px;
-  background: rgba(15, 10, 30, 0.78);
+  background: rgba(9, 34, 52, 0.78);
   border: 1px solid rgba(255, 255, 255, 0.24);
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.55);
 }
@@ -428,7 +430,7 @@ body {
   place-items: center;
   padding: 16px;
   overflow-y: auto;
-  background: radial-gradient(circle at center, rgba(19, 12, 36, 0.28), rgba(10, 6, 22, 0.68));
+  background: radial-gradient(circle at center, rgba(9, 34, 52, 0.28), rgba(4, 16, 26, 0.7));
 }
 
 .card {
@@ -438,7 +440,8 @@ body {
   background: var(--bg-glass-strong);
   backdrop-filter: blur(18px);
   border: 1px solid var(--border-glass);
-  box-shadow: 0 24px 60px rgba(6, 3, 18, 0.72);
+  border-top: 4px solid var(--brand-red);
+  box-shadow: 0 24px 60px rgba(3, 12, 20, 0.72);
   text-align: center;
   margin: auto;
 }
@@ -452,17 +455,28 @@ body {
   margin-bottom: 6px;
 }
 
+.brand-logo {
+  display: block;
+  width: min(300px, 78%);
+  height: auto;
+  margin: 0 auto 12px;
+}
+
+.brand-logo.small {
+  width: min(200px, 60%);
+}
+
 .game-title {
   font-family: 'Chakra Petch', sans-serif;
   font-size: clamp(2.4rem, 7vw, 3.5rem);
   font-weight: 700;
   letter-spacing: 0.05em;
   line-height: 1.04;
-  background: linear-gradient(180deg, #ffffff 18%, #fde047 62%, #f97316 100%);
+  background: linear-gradient(180deg, #ffffff 45%, #ff6a6d 80%, #e0262a 100%);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
-  filter: drop-shadow(0 6px 22px rgba(249, 115, 22, 0.45));
+  filter: drop-shadow(0 6px 22px rgba(208, 21, 25, 0.45));
   margin-bottom: 10px;
 }
 
@@ -528,7 +542,7 @@ body {
   font-weight: 700;
   padding: 3px 7px;
   border-radius: 7px;
-  background: rgba(167, 139, 250, 0.22);
+  background: rgba(148, 197, 226, 0.2);
   color: #fff;
   white-space: nowrap;
 }
@@ -557,9 +571,9 @@ body {
 }
 
 .primary-btn {
-  background: linear-gradient(135deg, #fde047 0%, #f97316 100%);
-  color: #1f0e06;
-  box-shadow: 0 12px 28px rgba(249, 115, 22, 0.45);
+  background: var(--brand-red);
+  color: #ffffff;
+  box-shadow: 0 12px 28px rgba(208, 21, 25, 0.4);
 }
 
 .primary-btn:hover {
@@ -678,7 +692,7 @@ body {
   padding: 6px 10px;
   border-radius: 13px;
   background: rgba(255, 255, 255, 0.07);
-  border: 1px solid rgba(196, 181, 253, 0.22);
+  border: 1px solid rgba(148, 197, 226, 0.22);
 }
 
 .player-name-label {
@@ -696,7 +710,7 @@ body {
   padding: 7px 10px;
   border-radius: 9px;
   border: 1px solid rgba(255, 255, 255, 0.18);
-  background: rgba(10, 6, 22, 0.65);
+  background: rgba(4, 18, 29, 0.65);
   color: #ffffff;
   font-family: 'Outfit', sans-serif;
   font-size: 0.9rem;
@@ -712,7 +726,7 @@ body {
 
 .name-input:focus {
   border-color: var(--accent-cyan);
-  background: rgba(10, 6, 22, 0.88);
+  background: rgba(4, 18, 29, 0.88);
 }
 
 .submit-score-form {
@@ -781,7 +795,7 @@ body {
   padding: 10px 12px;
   border-radius: 14px;
   background: rgba(255, 255, 255, 0.05);
-  border: 1px solid rgba(196, 181, 253, 0.16);
+  border: 1px solid rgba(148, 197, 226, 0.16);
 }
 
 .lb-preview-head {

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createWallSign } from './branding.js';
 
 export const CORRIDOR_HALF_H = 5.35; // Playable Y bounds: [-5.35, +5.35]
 export const WALL_SURFACE_Y = 6.35;  // Inner face of 3D ceiling/floor ledges
@@ -6,13 +7,14 @@ export const WALL_SURFACE_Y = 6.35;  // Inner face of 3D ceiling/floor ledges
 const STAGE_PALETTES = [
   {
     name: 'CIRCUIT TRENCH',
-    bg: 0x1d1330,
-    fog: 0x221638,
-    wall: 0x2f2544,
-    rib: 0x453564,
-    backWall: 0x3b2a58,
-    accent: 0xf97316,
-    accent2: 0x38bdf8
+    // PC Worth navy and red
+    bg: 0x071c2c,
+    fog: 0x0a2437,
+    wall: 0x15405f,
+    rib: 0x1f5579,
+    backWall: 0x0d3049,
+    accent: 0xe0262a,
+    accent2: 0xf8fafc
   },
   {
     name: 'THERMAL CORE',
@@ -42,16 +44,16 @@ function makeCircuitWallTexture() {
   c.height = 512;
   const ctx = c.getContext('2d');
 
-  ctx.fillStyle = '#31234a';
+  ctx.fillStyle = '#12394f';
   ctx.fillRect(0, 0, 512, 512);
 
   // Subtle recessed metallic panels
-  ctx.strokeStyle = 'rgba(20, 12, 35, 0.72)';
+  ctx.strokeStyle = 'rgba(5, 20, 32, 0.72)';
   ctx.lineWidth = 6;
   for (let x = 0; x < 512; x += 128) {
     ctx.strokeRect(x + 4, 4, 120, 504);
   }
-  ctx.strokeStyle = 'rgba(130, 108, 178, 0.16)';
+  ctx.strokeStyle = 'rgba(120, 170, 205, 0.16)';
   ctx.lineWidth = 2;
   for (let y = 64; y < 512; y += 128) {
     ctx.beginPath();
@@ -61,7 +63,7 @@ function makeCircuitWallTexture() {
   }
 
   // Faint motherboard/PCB trace lines in background
-  ctx.strokeStyle = 'rgba(167, 139, 250, 0.18)';
+  ctx.strokeStyle = 'rgba(125, 190, 230, 0.2)';
   ctx.lineWidth = 2;
   for (let i = 0; i < 16; i++) {
     const y = 32 + i * 30;
@@ -102,7 +104,7 @@ export function createTrenchWorld(scene) {
     metalness: 0.55
   });
   const trimMat = new THREE.MeshStandardMaterial({
-    color: 0x1b1429,
+    color: 0x0a2032,
     roughness: 0.42,
     metalness: 0.65
   });
@@ -198,6 +200,16 @@ export function createTrenchWorld(scene) {
     }
   }
 
+  // PC Worth signs on the back wall, scrolling with the pillars
+  const signs = [];
+  for (let i = 0; i < 4; i++) {
+    const isFull = i % 2 === 0;
+    const sign = createWallSign(isFull ? 'full' : 'emblem', isFull ? 3.2 : 3.6);
+    sign.position.set(-halfSpan + (i + 0.5) * (SPAN / 4), isFull ? 1.4 : -1.4, -4.9);
+    scene.add(sign);
+    signs.push(sign);
+  }
+
   // Subtle floating dust/data-spark parallax particles
   const dustCount = 70;
   const dustPositions = new Float32Array(dustCount * 3);
@@ -252,6 +264,10 @@ export function createTrenchWorld(scene) {
       for (const p of backPillars) {
         p.position.x -= bgDx;
         if (p.position.x < -halfSpan) p.position.x += SPAN;
+      }
+      for (const s of signs) {
+        s.position.x -= bgDx;
+        if (s.position.x < -halfSpan) s.position.x += SPAN;
       }
       backTex.offset.x += dt * (scrollSpeed * 0.022);
 

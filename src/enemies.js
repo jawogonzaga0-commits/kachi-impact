@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { CORRIDOR_HALF_H, WALL_SURFACE_Y } from './world.js';
+import { createEmblemDecal } from './branding.js';
+import { DIFFICULTY } from './difficulty.js';
 
 // Shared materials for punchy 3D mechanical enemies (red/gold/gunmetal matching reference!)
 const redArmorMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.34, metalness: 0.55 });
@@ -63,6 +65,9 @@ function buildEnemyVisual(kind, stageNum = 1) {
     addPart(new THREE.BoxGeometry(1.56, 0.22, 1.02), goldTrimMat, [0, 0.36, 0]);
     addPart(new THREE.BoxGeometry(1.56, 0.22, 1.02), goldTrimMat, [0, -0.36, 0]);
     addPart(new THREE.BoxGeometry(0.56, 0.42, 1.04), cyanEyeMat, [0, 0, 0]);
+    const emblem = createEmblemDecal(0.78);
+    emblem.position.z = 0.56;
+    root.add(emblem);
     const beacon = addPart(new THREE.OctahedronGeometry(0.32, 0), yellowCoreMat, [0, 0.82, 0]);
     spinParts.push(beacon);
   } else if (kind === 'cruiser') {
@@ -121,6 +126,8 @@ export function createEnemyManager(scene, vfx, weapons, powerups, sound) {
   let activeBoss = null;
 
   function spawnEnemy({ kind, x, y, hp, score, radius, speed, stageNum = 1, isCeiling = false, phaseOffset = 0 }) {
+    hp = Math.max(1, Math.round(hp * (kind === 'boss' ? DIFFICULTY.bossHp : DIFFICULTY.enemyHp)));
+    speed *= DIFFICULTY.enemySpeed;
     const { root, flashMeshes, spinParts } = buildEnemyVisual(kind, stageNum);
     root.position.set(x, y, 0);
     if (kind === 'turret' && isCeiling) {
@@ -129,6 +136,7 @@ export function createEnemyManager(scene, vfx, weapons, powerups, sound) {
     scene.add(root);
 
     const collisionDamage =
+      stageNum < DIFFICULTY.heavyDamageFromStage ? 1 :
       kind === 'boss' || kind === 'cruiser' || kind === 'turret' ? 3 : 2;
 
     const enemy = {
@@ -147,7 +155,7 @@ export function createEnemyManager(scene, vfx, weapons, powerups, sound) {
       age: 0,
       phaseOffset,
       isCeiling,
-      fireCooldown: kind === 'boss' ? 0.95 : 0.45 + Math.random() * 0.75,
+      fireCooldown: (kind === 'boss' ? 0.95 : 0.45 + Math.random() * 0.75) * DIFFICULTY.fireInterval,
       patternTimer: 0,
       escortTimer: 4.5,
       hitFlash: 0,
@@ -162,6 +170,12 @@ export function createEnemyManager(scene, vfx, weapons, powerups, sound) {
     return enemy;
   }
 
+  // Enemy shots go through here so speed and damage follow the difficulty settings
+  function fireShot(enemy, x, y, vx, vy, isOrb, damage) {
+    const dmg = enemy.stageNum < DIFFICULTY.heavyDamageFromStage ? 1 : damage;
+    weapons.fireEnemyShot(x, y, vx * DIFFICULTY.bulletSpeed, vy * DIFFICULTY.bulletSpeed, isOrb, dmg);
+  }
+
   return {
     enemies,
     getActiveBoss() {
@@ -169,12 +183,12 @@ export function createEnemyManager(scene, vfx, weapons, powerups, sound) {
     },
 
     spawnWave(waveType, rightBound, stageNum) {
-      const hpScale = 1 + (stageNum - 1) * 0.58;
-      const spdScale = 1 + (stageNum - 1) * 0.18;
+      const hpScale = 1 + (stageNum - 1) * DIFFICULTY.hpPerStage;
+      const spdScale = 1 + (stageNum - 1) * DIFFICULTY.speedPerStage;
 
       if (waveType === 'sine_scouts') {
         const y = (Math.random() - 0.5) * (CORRIDOR_HALF_H * 1.1);
-        const count = 5 + Math.min(4, stageNum);
+        const count = 4 + Math.min(4, stageNum);
         for (let i = 0; i < count; i++) {
           spawnEnemy({
             kind: 'scout',
@@ -195,10 +209,9 @@ export function createEnemyManager(scene, vfx, weapons, powerups, sound) {
           [1.45, 1.25],
           [1.45, -1.25],
           [2.9, 2.45],
-          [2.9, -2.45],
-          [4.35, 3.6],
-          [4.35, -3.6]
+          [2.9, -2.45]
         ];
+        if (stageNum >= 3) offsets.push([4.35, 3.6], [4.35, -3.6]);
         for (const [ox, oy] of offsets) {
           const clampedY = THREE.MathUtils.clamp(centerY + oy, -CORRIDOR_HALF_H + 0.85, CORRIDOR_HALF_H - 0.85);
           spawnEnemy({
@@ -393,17 +406,17 @@ export function createEnemyManager(scene, vfx, weapons, powerups, sound) {
         vfx.spawnExplosion(enemy.pos, enemy.kind === 'boss' ? 2.5 : enemy.kind === 'cruiser' ? 1.5 : 1.0);
         sound.playExplosion(isBig);
 
-        // Scarce high-value Computer Component Power-Ups!
+        // Computer Component Power-Ups!
         if (enemy.kind === 'carrier') {
           powerups.spawn(enemy.pos.x, enemy.pos.y, null, playerStats);
         } else if (enemy.kind === 'cruiser') {
-          if (Math.random() < 0.35) {
+          if (Math.random() < DIFFICULTY.cruiserDropChance) {
             powerups.spawn(enemy.pos.x, enemy.pos.y, null, playerStats);
           }
         } else if (enemy.kind === 'boss') {
           // Single prized boss reward component
           powerups.spawn(enemy.pos.x, enemy.pos.y, null, playerStats);
-        } else if (Math.random() < 0.05) {
+        } else if (Math.random() < DIFFICULTY.dropChance) {
           powerups.spawn(enemy.pos.x, enemy.pos.y, null, playerStats);
         }
 
@@ -517,9 +530,9 @@ export function createEnemyManager(scene, vfx, weapons, powerups, sound) {
                 const dx = playerPos.x - e.pos.x;
                 const dy = playerPos.y - e.pos.y;
                 const d = Math.max(0.1, Math.hypot(dx, dy));
-                weapons.fireEnemyShot(e.pos.x - 0.85, e.pos.y, (dx / d) * 15.5, (dy / d) * 15.5, false, stageDmgBoost);
+                fireShot(e, e.pos.x - 0.85, e.pos.y, (dx / d) * 15.5, (dy / d) * 15.5, false, stageDmgBoost);
               } else {
-                weapons.fireEnemyShot(e.pos.x - 0.85, e.pos.y, -15.5, 0, false, 1);
+                fireShot(e, e.pos.x - 0.85, e.pos.y, -15.5, 0, false, 1);
               }
               e.fireCooldown = Math.max(0.9, 1.35 - (e.stageNum - 1) * 0.12) + Math.random() * 0.45;
             } else if (e.kind === 'striker') {
@@ -529,23 +542,23 @@ export function createEnemyManager(scene, vfx, weapons, powerups, sound) {
               const strikerDmg = e.stageNum >= 2 ? 2 : 1;
               const vx = (dx / d) * 16.5;
               const vy = (dy / d) * 16.5;
-              weapons.fireEnemyShot(e.pos.x - 0.7, e.pos.y + 0.18, vx, vy + 0.9, false, strikerDmg);
-              weapons.fireEnemyShot(e.pos.x - 0.7, e.pos.y - 0.18, vx, vy - 0.9, false, strikerDmg);
+              fireShot(e, e.pos.x - 0.7, e.pos.y + 0.18, vx, vy + 0.9, false, strikerDmg);
+              fireShot(e, e.pos.x - 0.7, e.pos.y - 0.18, vx, vy - 0.9, false, strikerDmg);
               e.fireCooldown = Math.max(0.85, 1.25 - (e.stageNum - 1) * 0.1) + Math.random() * 0.4;
             } else if (e.kind === 'turret') {
               // Turrets fire lethal 2-damage heavy crimson plasma orbs!
               const dx = playerPos.x - e.pos.x;
               const dy = playerPos.y - e.pos.y;
               const d = Math.max(0.1, Math.hypot(dx, dy));
-              weapons.fireEnemyShot(e.pos.x, e.pos.y + (e.isCeiling ? -0.5 : 0.5), (dx / d) * 14.5, (dy / d) * 14.5, true, 2);
+              fireShot(e, e.pos.x, e.pos.y + (e.isCeiling ? -0.5 : 0.5), (dx / d) * 14.5, (dy / d) * 14.5, true, 2);
               e.fireCooldown = Math.max(0.78, 1.15 - (e.stageNum - 1) * 0.1);
             } else if (e.kind === 'cruiser') {
               // 5-way cruiser barrage with 2-damage heavy crimson center orbs!
-              weapons.fireEnemyShot(e.pos.x - 1.2, e.pos.y + 0.9, -15.5, 2.8, false, 1);
-              weapons.fireEnemyShot(e.pos.x - 1.2, e.pos.y + 0.45, -16.0, 1.1, true, 2);
-              weapons.fireEnemyShot(e.pos.x - 1.2, e.pos.y, -16.5, 0, true, 2);
-              weapons.fireEnemyShot(e.pos.x - 1.2, e.pos.y - 0.45, -16.0, -1.1, true, 2);
-              weapons.fireEnemyShot(e.pos.x - 1.2, e.pos.y - 0.9, -15.5, -2.8, false, 1);
+              fireShot(e, e.pos.x - 1.2, e.pos.y + 0.9, -15.5, 2.8, false, 1);
+              fireShot(e, e.pos.x - 1.2, e.pos.y + 0.45, -16.0, 1.1, true, 2);
+              fireShot(e, e.pos.x - 1.2, e.pos.y, -16.5, 0, true, 2);
+              fireShot(e, e.pos.x - 1.2, e.pos.y - 0.45, -16.0, -1.1, true, 2);
+              fireShot(e, e.pos.x - 1.2, e.pos.y - 0.9, -15.5, -2.8, false, 1);
               e.fireCooldown = Math.max(0.82, 1.15 - (e.stageNum - 1) * 0.08);
             } else if (e.kind === 'boss') {
               e.patternTimer = (e.patternTimer + 1) % 3;
@@ -553,12 +566,13 @@ export function createEnemyManager(scene, vfx, weapons, powerups, sound) {
               if (e.patternTimer === 0) {
                 // Heavy mandible 2-DMG salvos + aimed triple crimson core orbs
                 for (const sy of [-1.85, 1.85]) {
-                  weapons.fireEnemyShot(e.pos.x - 2.9, e.pos.y + sy, -17.5, 0, false, 2);
-                  weapons.fireEnemyShot(e.pos.x - 2.9, e.pos.y + sy, -16.2, sy > 0 ? 1.8 : -1.8, false, 2);
+                  fireShot(e, e.pos.x - 2.9, e.pos.y + sy, -17.5, 0, false, 2);
+                  fireShot(e, e.pos.x - 2.9, e.pos.y + sy, -16.2, sy > 0 ? 1.8 : -1.8, false, 2);
                 }
                 const baseA = Math.atan2(playerPos.y - e.pos.y, playerPos.x - (e.pos.x - 1.6));
                 for (const off of enraged ? [-0.16, 0, 0.16] : [-0.1, 0.1]) {
-                  weapons.fireEnemyShot(
+                  fireShot(
+                    e,
                     e.pos.x - 1.6,
                     e.pos.y,
                     Math.cos(baseA + off) * 15.2,
@@ -573,18 +587,19 @@ export function createEnemyManager(scene, vfx, weapons, powerups, sound) {
                 for (let k = 0; k < count; k++) {
                   const a = Math.PI + ((k - (count - 1) / 2) * 0.19);
                   const dmg = k % 2 === 0 ? 2 : 1;
-                  weapons.fireEnemyShot(e.pos.x - 1.8, e.pos.y, Math.cos(a) * 14.4, Math.sin(a) * 14.4, true, dmg);
+                  fireShot(e, e.pos.x - 1.8, e.pos.y, Math.cos(a) * 14.4, Math.sin(a) * 14.4, true, dmg);
                 }
               } else {
                 // Dual sweeping 4-shot mandible wall
                 for (const sy of [-1.85, 1.85]) {
                   for (const vy of [-3.6, -1.2, 1.2, 3.6]) {
-                    weapons.fireEnemyShot(e.pos.x - 2.6, e.pos.y + sy, -16.0, vy, false, enraged ? 2 : 1);
+                    fireShot(e, e.pos.x - 2.6, e.pos.y + sy, -16.0, vy, false, enraged ? 2 : 1);
                   }
                 }
               }
               e.fireCooldown = enraged ? 0.68 : 0.94;
             }
+            e.fireCooldown *= DIFFICULTY.fireInterval;
           }
         }
 

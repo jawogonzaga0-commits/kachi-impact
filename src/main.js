@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import './style.css';
 import { createSoundEngine } from './audio.js';
+import { DIFFICULTY, WAVE_SCRIPT } from './difficulty.js';
 import { createEnemyManager } from './enemies.js';
 import { createPlayerShip } from './player.js';
 import { createPowerupManager } from './powerups.js';
@@ -155,12 +156,12 @@ let gameState = 'loading'; // 'loading' | 'menu' | 'playing' | 'paused' | 'gameo
 let score = 0;
 let bestScore = Number(localStorage.getItem(BEST_SCORE_KEY) || 0);
 let stage = 1;
-let hp = 3;
+let hp = DIFFICULTY.startHp;
 const MAX_HP = 5;
 let weaponLevel = 1;  // GPU Spread (1..4)
 let fireRateLevel = 1; // CPU Overclock (1..4)
 let speedLevel = 0;    // SSD Boost (0..4)
-let empCharges = 1;    // PSU Supercapacitor
+let empCharges = DIFFICULTY.startEmp;    // PSU Supercapacitor
 let enemiesDestroyed = 0;
 let partsCollected = 0;
 let autoFire = true;
@@ -181,17 +182,6 @@ let lastSortieSummary = null;
 let lastSubmittedEntryId = null;
 let isSubmittingScore = false;
 
-// Hardcore 8-wave Stage Director (only 1 guarded Supply Carrier per stage!)
-const WAVE_SCRIPT = [
-  'sine_scouts',
-  'v_strikers',
-  'turret_gauntlet',
-  'pincer_rush',
-  'supply_carrier',
-  'heavy_cruiser',
-  'turret_gauntlet',
-  'double_cruiser'
-];
 let waveIndex = 0;
 let waveTimer = 1.2;
 let bossPending = false;
@@ -657,7 +647,7 @@ function damagePlayer(hitPos, amount = 1) {
     remaining -= absorbed;
 
     if (remaining <= 0) {
-      player.setInvulnerable(0.95);
+      player.setInvulnerable(DIFFICULTY.shieldInvuln);
       sound.playHit();
       vfx.spawnPickupBurst(player.pos, 0x34d399);
       screenShake = 0.28 + absorbed * 0.1;
@@ -672,7 +662,7 @@ function damagePlayer(hitPos, amount = 1) {
   triggerScreenFlash(true);
   vfx.spawnExplosion(hitPos || player.pos, remaining >= 2 ? 1.55 : 1.15);
   screenShake = remaining >= 2 ? 0.78 : 0.55;
-  player.setInvulnerable(1.35);
+  player.setInvulnerable(DIFFICULTY.hitInvuln);
 
   const label =
     sh > 0
@@ -701,11 +691,11 @@ function startRun() {
 
   score = 0;
   stage = 1;
-  hp = 3;
+  hp = DIFFICULTY.startHp;
   weaponLevel = 1;
   fireRateLevel = 1;
   speedLevel = 0;
-  empCharges = 1;
+  empCharges = DIFFICULTY.startEmp;
   enemiesDestroyed = 0;
   partsCollected = 0;
   fireTimer = 0;
@@ -1007,7 +997,7 @@ function updateWaveDirector(dt) {
       const waveType = WAVE_SCRIPT[waveIndex];
       enemies.spawnWave(waveType, bounds.right, stage);
       waveIndex++;
-      waveTimer = Math.max(2.1, 3.3 - (stage - 1) * 0.25);
+      waveTimer = Math.max(DIFFICULTY.waveGapMin, DIFFICULTY.waveGap - (stage - 1) * DIFFICULTY.waveGapPerStage);
     } else if (enemies.enemies.length === 0) {
       bossPending = true;
       bossWarningTimer = 2.4;
@@ -1070,7 +1060,7 @@ function animate() {
     if (bannerTimer <= 0) bannerOverlay.classList.add('hidden');
   }
 
-  const scrollSpeed = gameState === 'playing' ? 8.8 + (stage - 1) * 1.25 : 4.2;
+  const scrollSpeed = gameState === 'playing' ? 7.8 + (stage - 1) * 0.9 : 4.2;
   world.update(dt, scrollSpeed);
 
   if (player) {
